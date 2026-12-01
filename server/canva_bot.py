@@ -45,7 +45,12 @@ DEBUG_DIR = BASE_DIR / "debug"
 _CHROME_CHANNEL = (
     os.getenv("CANVA_CHROME_CHANNEL", "chromium").strip() or "chromium"
 )
-_HEADLESS = os.getenv("CANVA_HEADLESS", "").strip().lower() in {"1", "true", "yes"}
+_HEADLESS_REQUESTED = os.getenv("CANVA_HEADLESS", "").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
 _SKIP_ZIP_PREFIXES = ("__MACOSX/",)
 _ILLEGAL_FILENAME_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 
@@ -100,6 +105,21 @@ def download_design(canva_link: str, dest_dir: Path) -> DownloadedFile:
                 raise AutomationError(
                     "DOWNLOAD_TIMEOUT",
                     "Canva did not finish loading or responding in time. Try again.",
+                ) from exc
+            except PlaywrightError as exc:
+                # A service restart, Chrome crash, or display/session failure
+                # closes the page while we are polling. This is transient and
+                # must not be reported as a Canva selector/UI regression.
+                if type(exc).__name__ == "TargetClosedError" or page.is_closed():
+                    raise AutomationError(
+                        "DOWNLOAD_TIMEOUT",
+                        "The Canva browser closed before the design finished downloading. "
+                        "Retry after confirming the automation service and display are running.",
+                    ) from exc
+                _dump_debug(page, "browser-error")
+                raise AutomationError(
+                    "DOWNLOAD_TIMEOUT",
+                    "The Canva browser encountered an error before the design finished downloading. Retry.",
                 ) from exc
             except Exception as exc:  # noqa: BLE001 - converted to a reportable error
                 _dump_debug(page, "error")
@@ -203,7 +223,7 @@ def _browser() -> BrowserContext:
         context = playwright.chromium.launch_persistent_context(
             user_data_dir=str(profile_dir),
             channel=_CHROME_CHANNEL,
-            headless=_HEADLESS,
+            headless=_headless_mode(),
             accept_downloads=True,
             viewport={"width": 1440, "height": 900},
             locale="en-US",
@@ -236,6 +256,35 @@ def _browser() -> BrowserContext:
                 log.warning("could not close the browser context cleanly")
         playwright.stop()
         _release_profile_lock(lock)
+
+
+def _headless_mode() -> bool:
+    """Choose a usable Chrome mode for the current service environment.
+
+    The production service historically set ``DISPLAY=:2`` while assuming an
+    Xvfb server was running. If Xvfb is stopped or never started, Chromium
+    exits before Playwright can create the persistent context and Playwright
+    surfaces that as the misleading ``TargetClosedError``. Keep headed mode
+    when a real display is available, but fall back to headless mode so the
+    worker remains usable after an X server outage.
+    """
+    if _HEADLESS_REQUESTED:
+        return True
+
+    display = os.getenv("DISPLAY", "").strip()
+    if display:
+        # Local X displays use /tmp/.X11-unix/X<n>. For remote/non-numeric
+        # displays, leave the decision to Chrome because the endpoint may be
+        # provided by a different display manager.
+        match = re.fullmatch(r":(\d+)(?:\.\d+)?", display)
+        if not match or Path(f"/tmp/.X11-unix/X{match.group(1)}").exists():
+            return False
+
+    log.warning(
+        "no usable X display found (DISPLAY=%r); launching Canva Chrome headless",
+        display or None,
+    )
+    return True
 
 
 def _profile_lock(profile_dir: Path, timeout_seconds: float = 8.0):

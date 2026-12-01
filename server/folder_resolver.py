@@ -46,7 +46,10 @@ def classify(file_name, account, task_type, job_date=''):
     if re.search(r'\b(carousel|carousels)\b', text): types.add('carousel')
     if re.search(r'\b(reel|reels)\b', text) or file_name.lower().endswith('.mp4'): types.add('reels')
     if re.search(r'\b(meme|memes)\b', text): types.add('memes')
-    if re.search(r'\b(post|posts|static)\b', text): types.add('posts')
+    # Canva/file naming commonly collapses this to ``staticpost`` (or
+    # ``staticposts``), while older names use separate words. Treat the
+    # collapsed forms as the same deterministic content type.
+    if re.search(r'\b(?:post|posts|static|staticposts?)\b', text): types.add('posts')
     if re.search(r'\b(fb|facebook)\b', text) and re.search(r'\b(cover|coverpage|assets|asset)\b', text): types.add('facebook')
     if not types:
         types = {'reels'} if task_type == 'Video/Reel Editing' else set()

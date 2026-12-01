@@ -112,6 +112,26 @@ class RoutingTests(unittest.TestCase):
     def test_facebook_skips_month(self):
         self.assertEqual(self.route('Platinum-FB-CoverPage.png','Platinum Exetuive Car')[0], 'platinum-fb')
 
+    def test_collapsed_staticpost_is_static_posts(self):
+        self.service.nodes['platinum-nov'] = dict(
+            self.service.nodes['platinum-oct'],
+            id='platinum-nov',
+            name='November 2026',
+        )
+        self.service.nodes['platinum-nov-posts'] = dict(
+            self.service.nodes['platinum-posts'],
+            id='platinum-nov-posts',
+            parents=['platinum-nov'],
+        )
+        self.assertEqual(
+            self.route(
+                'platinum-staticpost-28-Nov-2026.png',
+                'Platinum Exetuive Car',
+                date='28-Nov-2026',
+            )[0],
+            'platinum-nov-posts',
+        )
+
     def test_filename_month_beats_previous_day_job(self):
         self.service.nodes['reading-nov'] = dict(self.nodes['reading-oct'],id='reading-nov',name='November 2026')
         self.service.nodes['nov-stories'] = dict(self.nodes['reading-stories'],id='nov-stories',parents=['reading-nov'])
