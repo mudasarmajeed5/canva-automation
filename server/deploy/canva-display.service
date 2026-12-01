@@ -1,0 +1,21 @@
+[Unit]
+Description=Xvnc display :2 for the Canva automation browser
+Documentation=file:///home/mudassar/code/python-automation/canva-automation/problem.md
+
+[Service]
+Type=simple
+# Ensure a MIT-MAGIC-COOKIE-1 entry for :2 exists before the X server starts,
+# so Chrome (as the same user, default XAUTHORITY=~/.Xauthority) can connect.
+ExecStartPre=/bin/sh -c 'xauth -f "$HOME/.Xauthority" list :2 2>/dev/null | grep -q MIT || xauth -f "$HOME/.Xauthority" add :2 . "$(mcookie)"'
+ExecStart=/usr/bin/Xvnc :2 \
+  -auth %h/.Xauthority \
+  -SecurityTypes None \
+  -localhost 1 \
+  -rfbport 5902 \
+  -nolisten tcp \
+  -noreset
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target
